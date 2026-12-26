@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+librosa
+numpy
+matplotlib
+transformers
+torch
+soundfile
