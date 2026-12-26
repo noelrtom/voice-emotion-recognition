@@ -1,5 +1,17 @@
 """Stage 0: Standalone script to inspect and test the pretrained Wav2Vec2 SER model.
 
+Why a custom wrapper class?
+    `ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition` was saved with an older
+    2-layer classification head named `classifier.dense` (1024 -> 1024) and
+    `classifier.output` (1024 -> 8), with mean-pooling + tanh activation.
+
+    Modern `transformers` `AutoModelForAudioClassification` expects `projector` (1024 -> 256)
+    and `classifier` (256 -> 8). If you load this checkpoint with `AutoModelForAudioClassification`,
+    the pretrained head weights are silently ignored and replaced with random weights!
+
+    Loading `Wav2Vec2Model` and explicitly restoring the saved `classifier.dense` and
+    `classifier.output` weights ensures we use the real trained emotion head.
+
 Usage (from project root):
     .venv/bin/python stage0_test.py samples/sample.wav
 """
@@ -9,11 +21,47 @@ from pathlib import Path
 
 import librosa
 import torch
-from transformers import AutoFeatureExtractor, AutoModelForAudioClassification
+import torch.nn as nn
+from huggingface_hub import hf_hub_download
+from safetensors.torch import load_file
+from transformers import AutoConfig, AutoFeatureExtractor, Wav2Vec2Model
 
-# Candidate pretrained Wav2Vec2 speech emotion recognition model.
 MODEL_NAME = "ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition"
 REQUIRED_EMOTIONS = {"happy", "sad", "angry", "neutral", "fearful", "surprised"}
+
+
+class Wav2Vec2EmotionClassifier(nn.Module):
+    """Wraps Wav2Vec2Model with the checkpoint's original trained classification head."""
+
+    def __init__(self, model_name: str):
+        super().__init__()
+        self.config = AutoConfig.from_pretrained(model_name)
+        self.wav2vec2 = Wav2Vec2Model.from_pretrained(model_name, config=self.config)
+
+        # Match the exact layer names & shapes saved in model.safetensors:
+        #   classifier.dense:  Linear(1024, 1024)
+        #   classifier.output: Linear(1024, 8)
+        hidden_size = self.config.hidden_size
+        self.dense = nn.Linear(hidden_size, hidden_size)
+        self.output = nn.Linear(hidden_size, self.config.num_labels)
+
+        # Load the trained head weights from the cached Hugging Face checkpoint.
+        weights_path = hf_hub_download(model_name, "model.safetensors")
+        state_dict = load_file(weights_path)
+        self.dense.weight.data.copy_(state_dict["classifier.dense.weight"])
+        self.dense.bias.data.copy_(state_dict["classifier.dense.bias"])
+        self.output.weight.data.copy_(state_dict["classifier.output.weight"])
+        self.output.bias.data.copy_(state_dict["classifier.output.bias"])
+
+    def forward(self, input_values: torch.Tensor, attention_mask: torch.Tensor | None = None) -> torch.Tensor:
+        hidden_states = self.wav2vec2(
+            input_values, attention_mask=attention_mask
+        ).last_hidden_state
+        # Mean-pool across the time dimension, matching config.pooling_mode == "mean".
+        pooled = hidden_states.mean(dim=1)
+        x = torch.tanh(self.dense(pooled))
+        logits = self.output(x)
+        return logits
 
 
 def main() -> None:
@@ -21,13 +69,14 @@ def main() -> None:
 
     print(f"Loading model: {MODEL_NAME}")
     feature_extractor = AutoFeatureExtractor.from_pretrained(MODEL_NAME)
-    model = AutoModelForAudioClassification.from_pretrained(MODEL_NAME)
+    model = Wav2Vec2EmotionClassifier(MODEL_NAME)
     model.eval()  # Disable dropout / training-only layers for inference.
 
     expected_sr = feature_extractor.sampling_rate
     id2label = model.config.id2label
 
     print(f"\nExpected sampling rate: {expected_sr} Hz")
+    print(f"Pooling mode: {model.config.pooling_mode}")
     print(f"Number of labels: {len(id2label)}")
     print("Label mapping (id -> label):")
     for idx in sorted(id2label):
@@ -41,7 +90,6 @@ def main() -> None:
     else:
         print(f"\nAll required emotions are covered: {sorted(REQUIRED_EMOTIONS)}")
 
-    # Check if the sample audio file exists before running inference.
     if not audio_path.exists():
         print(f"\nAudio file not found: {audio_path}")
         print("Pass a valid audio file path as the first argument.")
@@ -52,7 +100,7 @@ def main() -> None:
     duration = len(waveform) / sr
     print(f"Waveform shape: {waveform.shape}, sample rate: {sr} Hz, duration: {duration:.2f}s")
 
-    # Convert raw waveform to the tensor format expected by Wav2Vec2.
+    # Convert raw waveform to the normalized tensor expected by Wav2Vec2.
     inputs = feature_extractor(
         waveform,
         sampling_rate=expected_sr,
@@ -60,12 +108,10 @@ def main() -> None:
         padding=True,
     )
 
-    # Run forward pass without tracking gradients (faster, less memory).
     with torch.no_grad():
-        logits = model(**inputs).logits
+        logits = model(**inputs)
         probabilities = torch.softmax(logits, dim=-1).squeeze(0)
 
-    # Map each probability to its emotion label and sort highest-first.
     scores = {
         id2label[i]: float(probabilities[i])
         for i in range(len(probabilities))
