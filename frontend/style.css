@@ -300,6 +300,20 @@ audio {
   font-size: 0.8rem;
 }
 
+.repo-link {
+  margin-top: 0.45rem;
+}
+
+.repo-link a {
+  color: var(--primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.repo-link a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 720px) {
   .input-grid,
   .visuals-grid {
