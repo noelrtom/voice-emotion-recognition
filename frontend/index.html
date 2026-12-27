@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>What's That Emotion?</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <!-- Chart.js for the emotion confidence bar chart -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>What's That Emotion?</h1>
+      <p class="subtitle">
+        Upload an audio clip or record your voice to analyze its emotion using Wav2Vec2 and Librosa.
+      </p>
+    </header>
+
+    <!-- Input Card: Upload or Record -->
+    <section class="card input-card">
+      <div class="input-grid">
+        <div class="input-block">
+          <label for="audioFile" class="block-label">Upload Audio File</label>
+          <input
+            type="file"
+            id="audioFile"
+            accept="audio/*,.wav,.mp3,.ogg,.webm,.m4a,.flac,.aac,.opus"
+          />
+          <p class="hint">WAV, MP3, OGG, WebM, M4A, or FLAC (max 30 seconds)</p>
+        </div>
+
+        <div class="divider">OR</div>
+
+        <div class="input-block">
+          <span class="block-label">Record Microphone</span>
+          <div class="record-controls">
+            <button id="recordBtn" type="button" class="btn btn-record">
+              Start Recording
+            </button>
+            <span id="recordStatus" class="record-status"></span>
+          </div>
+          <p class="hint">Browser recordings are decoded with ffmpeg on the server</p>
+        </div>
+      </div>
+
+      <!-- Audio Playback Preview -->
+      <div id="previewArea" class="preview-area hidden">
+        <div class="preview-header">
+          <span id="selectedFileName" class="file-name">No audio selected</span>
+          <button id="analyzeBtn" type="button" class="btn btn-primary" disabled>
+            Analyze Emotion
+          </button>
+        </div>
+        <audio id="audioPlayer" controls></audio>
+      </div>
+
+      <!-- Loading & Error Feedback -->
+      <div id="loadingBox" class="status-box loading hidden" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Analyzing audio... please wait.</span>
+      </div>
+      <div id="errorBox" class="status-box error hidden" role="alert"></div>
+    </section>
+
+    <!-- Results Section -->
+    <section id="resultsSection" class="results hidden">
+      <!-- Top Emotion Card -->
+      <div class="card emotion-card">
+        <div class="emotion-badge" id="emotionEmoji">🎙️</div>
+        <div class="emotion-details">
+          <span class="label-small">Predicted Emotion</span>
+          <h2 id="predictedEmotion">—</h2>
+          <p id="predictedConfidence" class="confidence-text"></p>
+        </div>
+        <div id="metadataBox" class="metadata-box"></div>
+      </div>
+
+      <!-- Chart & Spectrogram Grid -->
+      <div class="visuals-grid">
+        <div class="card">
+          <h3>Confidence Scores</h3>
+          <div class="chart-wrap">
+            <canvas id="scoresChart"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Mel Spectrogram</h3>
+          <img
+            id="spectrogramImg"
+            class="spectrogram-img"
+            alt="Mel spectrogram of the analyzed audio"
+          />
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>
+        Powered by <code>ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition</code>,
+        Librosa, and FastAPI. Confidence scores are model estimates, not ground truth.
+      </p>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
