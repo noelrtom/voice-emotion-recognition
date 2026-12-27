@@ -13,7 +13,6 @@ Built with **FastAPI**, **Librosa**, **Hugging Face Transformers + PyTorch (Wav2
 <img width="871" height="933" alt="image" src="https://github.com/user-attachments/assets/9e3a94bd-6e12-4531-b3b8-e6a492dc273c" />
 
 
-*(Add a screenshot of the running app at `docs/screenshot.png` or replace this link.)*
 
 ## Model Used
 
