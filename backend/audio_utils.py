@@ -42,6 +42,8 @@ def _decode_with_ffmpeg(input_path: Path, output_path: Path) -> None:
 
     cmd = [
         "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
         "-y",              # Overwrite output file without prompting.
         "-i", str(input_path),
         "-ac", "1",        # Convert to mono.
