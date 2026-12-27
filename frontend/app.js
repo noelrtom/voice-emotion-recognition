@@ -1,21 +1,23 @@
 // Frontend logic for "What's That Emotion?"
-// Handles file uploads, MediaRecorder microphone recording, playback,
-// calling POST /predict, and rendering the emotion card, Chart.js bar chart,
-// and base64 mel spectrogram image.
+// Handles drag-and-drop / file uploads, MediaRecorder microphone recording,
+// playback, calling POST /predict, and rendering the emotion card,
+// Chart.js bar chart, and base64 mel spectrogram image.
 
-const EMOTION_EMOJIS = {
-  angry: "😠",
-  calm: "😌",
-  disgust: "🤢",
-  fearful: "😨",
-  happy: "😄",
-  neutral: "😐",
-  sad: "😢",
-  surprised: "😲",
+const EMOTION_META = {
+  angry:     { emoji: "😠", color: "#e11d48", soft: "rgba(225, 29, 72, 0.12)" },
+  calm:      { emoji: "😌", color: "#0d9488", soft: "rgba(13, 148, 136, 0.12)" },
+  disgust:   { emoji: "🤢", color: "#16a34a", soft: "rgba(22, 163, 74, 0.12)" },
+  fearful:   { emoji: "😨", color: "#7c3aed", soft: "rgba(124, 58, 237, 0.12)" },
+  happy:     { emoji: "😄", color: "#d97706", soft: "rgba(217, 119, 6, 0.14)" },
+  neutral:   { emoji: "😐", color: "#475569", soft: "rgba(71, 85, 105, 0.12)" },
+  sad:       { emoji: "😢", color: "#2563eb", soft: "rgba(37, 99, 235, 0.12)" },
+  surprised: { emoji: "😲", color: "#ea580c", soft: "rgba(234, 88, 12, 0.13)" },
 };
 
 const audioFileInput = document.getElementById("audioFile");
+const dropZone = document.getElementById("dropZone");
 const recordBtn = document.getElementById("recordBtn");
+const recordBtnText = document.getElementById("recordBtnText");
 const recordStatus = document.getElementById("recordStatus");
 const previewArea = document.getElementById("previewArea");
 const selectedFileName = document.getElementById("selectedFileName");
@@ -24,9 +26,11 @@ const analyzeBtn = document.getElementById("analyzeBtn");
 const loadingBox = document.getElementById("loadingBox");
 const errorBox = document.getElementById("errorBox");
 const resultsSection = document.getElementById("resultsSection");
+const emotionCard = document.getElementById("emotionCard");
 const emotionEmoji = document.getElementById("emotionEmoji");
 const predictedEmotionEl = document.getElementById("predictedEmotion");
 const predictedConfidenceEl = document.getElementById("predictedConfidence");
+const confidenceFill = document.getElementById("confidenceFill");
 const metadataBox = document.getElementById("metadataBox");
 const spectrogramImg = document.getElementById("spectrogramImg");
 const scoresCanvas = document.getElementById("scoresChart");
@@ -74,9 +78,32 @@ function setSelectedAudio(blob, filename) {
   resultsSection.classList.add("hidden");
 }
 
-// Handle file uploads
+// Handle file picker selection
 audioFileInput.addEventListener("change", (event) => {
   const file = event.target.files[0];
+  if (!file) return;
+  setSelectedAudio(file, file.name);
+});
+
+// Handle drag-and-drop onto the upload zone
+["dragenter", "dragover"].forEach((evtName) => {
+  dropZone.addEventListener(evtName, (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    dropZone.classList.add("drag-over");
+  });
+});
+
+["dragleave", "drop"].forEach((evtName) => {
+  dropZone.addEventListener(evtName, (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    dropZone.classList.remove("drag-over");
+  });
+});
+
+dropZone.addEventListener("drop", (event) => {
+  const file = event.dataTransfer && event.dataTransfer.files[0];
   if (!file) return;
   setSelectedAudio(file, file.name);
 });
@@ -130,7 +157,7 @@ recordBtn.addEventListener("click", async () => {
     mediaRecorder.onstop = () => {
       stopRecordingTimer();
       stream.getTracks().forEach((track) => track.stop());
-      recordBtn.textContent = "Start Recording";
+      recordBtnText.textContent = "Start Recording";
       recordBtn.classList.remove("recording");
       recordStatus.textContent = "";
 
@@ -144,7 +171,7 @@ recordBtn.addEventListener("click", async () => {
 
     mediaRecorder.start();
     recordingStartTime = Date.now();
-    recordBtn.textContent = "Stop Recording";
+    recordBtnText.textContent = "Stop Recording";
     recordBtn.classList.add("recording");
     recordStatus.textContent = "Recording... 0s";
     recordingTimer = setInterval(() => {
@@ -190,33 +217,50 @@ analyzeBtn.addEventListener("click", async () => {
 
 function renderResults(data) {
   const emotion = data.predicted_emotion;
+  const emotionKey = emotion.toLowerCase();
   const scores = data.confidence_scores;
   const topScore = scores[emotion] ?? 0;
+  const pct = (topScore * 100).toFixed(1);
   const meta = data.metadata;
+  const theme = EMOTION_META[emotionKey] || {
+    emoji: "🎙️",
+    color: "#4f46e5",
+    soft: "rgba(79, 70, 229, 0.12)",
+  };
 
-  emotionEmoji.textContent = EMOTION_EMOJIS[emotion.toLowerCase()] || "🎙️";
+  // Apply dynamic theme color for the predicted emotion
+  emotionCard.style.setProperty("--emotion-color", theme.color);
+  emotionCard.style.setProperty("--emotion-soft", theme.soft);
+
+  emotionEmoji.textContent = theme.emoji;
   predictedEmotionEl.textContent = emotion;
-  predictedConfidenceEl.textContent = `Confidence: ${(topScore * 100).toFixed(1)}%`;
+  predictedConfidenceEl.textContent = `${pct}% confidence`;
+
+  // Animate progress bar smoothly
+  confidenceFill.style.width = "0%";
+  requestAnimationFrame(() => {
+    confidenceFill.style.width = `${Math.min(100, topScore * 100)}%`;
+  });
 
   metadataBox.innerHTML = `
-    <div><strong>File:</strong> ${escapeHtml(meta.filename)}</div>
-    <div><strong>Duration:</strong> ${meta.duration_sec.toFixed(2)}s</div>
-    <div><strong>Sample rate:</strong> ${meta.original_sample_rate} Hz → ${meta.sample_rate} Hz</div>
-    <div><strong>Samples:</strong> ${meta.num_samples.toLocaleString()}</div>
+    <span class="meta-chip"><strong>File:</strong> ${escapeHtml(meta.filename)}</span>
+    <span class="meta-chip"><strong>Duration:</strong> ${meta.duration_sec.toFixed(2)}s</span>
+    <span class="meta-chip"><strong>Rate:</strong> ${meta.original_sample_rate} → ${meta.sample_rate} Hz</span>
+    <span class="meta-chip"><strong>Samples:</strong> ${meta.num_samples.toLocaleString()}</span>
   `;
 
   spectrogramImg.src = `data:image/png;base64,${data.features.mel_spectrogram_png_base64}`;
-  renderChart(scores, emotion);
+  renderChart(scores, emotion, theme.color);
   resultsSection.classList.remove("hidden");
 }
 
-function renderChart(scores, topEmotion) {
+function renderChart(scores, topEmotion, highlightColor) {
   const labels = Object.keys(scores).map(
     (name) => name.charAt(0).toUpperCase() + name.slice(1)
   );
   const values = Object.values(scores).map((score) => Number((score * 100).toFixed(2)));
   const colors = Object.keys(scores).map((name) =>
-    name === topEmotion ? "#4f46e5" : "#cbd5e1"
+    name === topEmotion ? highlightColor : "#dbe2ee"
   );
 
   // Destroy the previous chart instance before drawing a new one.
@@ -233,7 +277,8 @@ function renderChart(scores, topEmotion) {
           label: "Confidence (%)",
           data: values,
           backgroundColor: colors,
-          borderRadius: 6,
+          borderRadius: 8,
+          borderSkipped: false,
         },
       ],
     },
@@ -243,16 +288,29 @@ function renderChart(scores, topEmotion) {
       plugins: {
         legend: { display: false },
         tooltip: {
+          backgroundColor: "#0f172a",
+          padding: 10,
+          cornerRadius: 8,
           callbacks: {
             label: (ctx) => `${ctx.parsed.y.toFixed(1)}%`,
           },
         },
       },
       scales: {
+        x: {
+          grid: { display: false },
+          ticks: {
+            color: "#475569",
+            font: { family: "Inter, system-ui, sans-serif", size: 11, weight: "600" },
+          },
+        },
         y: {
           beginAtZero: true,
           max: 100,
+          grid: { color: "rgba(148, 163, 184, 0.2)" },
           ticks: {
+            color: "#64748b",
+            font: { family: "Inter, system-ui, sans-serif", size: 11 },
             callback: (val) => `${val}%`,
           },
         },
