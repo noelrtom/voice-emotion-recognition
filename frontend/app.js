@@ -168,7 +168,8 @@ analyzeBtn.addEventListener("click", async () => {
     const formData = new FormData();
     formData.append("file", selectedBlob, selectedName);
 
-    const response = await fetch("/predict", {
+    const apiBase = (window.API_BASE_URL || "").replace(/\/+$/, "");
+    const response = await fetch(`${apiBase}/predict`, {
       method: "POST",
       body: formData,
     });

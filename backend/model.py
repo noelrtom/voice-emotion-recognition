@@ -13,6 +13,7 @@ Why a custom classification head?
 
 from __future__ import annotations
 
+import os
 from typing import Dict, Tuple
 
 import numpy as np
@@ -29,7 +30,12 @@ EXPECTED_SAMPLE_RATE = 16000
 _feature_extractor = None
 _model: "Wav2Vec2EmotionClassifier | None" = None
 _id2label: Dict[int, str] = {}
-_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+# On Hugging Face ZeroGPU Spaces, CUDA must not be initialized at startup outside @spaces.GPU.
+# Falling back to CPU keeps startup safe on ZeroGPU while still using CUDA locally.
+if os.environ.get("SPACES_ZERO_GPU") == "true" or os.environ.get("SPACE_ID"):
+    _device = torch.device("cpu")
+else:
+    _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class Wav2Vec2EmotionClassifier(nn.Module):
